@@ -1,0 +1,86 @@
+From: ElliNet13 <elliotmoose4@gmail.com>
+Subject: [PATCH] power: supply: s2mu005: add charge_behaviour
+
+Let user space stop charging through the standard charge_behaviour
+property, so a service can hold the battery in a chosen range.
+---
+diff --git a/drivers/power/supply/s2mu005_charger.c b/drivers/power/supply/s2mu005_charger.c
+index 8b882d40b..36f9c305c 100644
+--- a/drivers/power/supply/s2mu005_charger.c
++++ b/drivers/power/supply/s2mu005_charger.c
+@@ -54,6 +54,8 @@ struct s2mu005_charger {
+ 	bool thermal_block;
+ 	bool suspended;
+ 	bool stopping;
++	/* user space asked to stop charging */
++	bool inhibit;
+ 	int health;
+ 	int input_ua;
+ 	/* online, status, health and input limit as last reported */
+@@ -367,6 +369,13 @@ static void s2mu005_charge_work(struct work_struct *work)
+ 	default:
+ 		break;
+ 	}
++	/* Keep the source online, but leave the battery alone. */
++	if (READ_ONCE(chg->inhibit)) {
++		if (s2mu005_charge_off(chg))
++			goto disable;
++		chg->input_ua = ua;
++		goto requeue;
++	}
+ 	ret = regmap_read(chg->map, 0x09, &input_status);
+ 	if (ret)
+ 		goto disable;
+@@ -416,6 +425,7 @@ static const enum power_supply_property s2mu005_properties[] = {
+ 	POWER_SUPPLY_PROP_STATUS,
+ 	POWER_SUPPLY_PROP_HEALTH,
+ 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
++	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
+ };
+ 
+ static int s2mu005_get_property(struct power_supply *psy,
+@@ -444,6 +454,11 @@ static int s2mu005_get_property(struct power_supply *psy,
+ 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
+ 		val->intval = chg->boost ? 0 : chg->input_ua;
+ 		break;
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		val->intval = chg->inhibit ?
++			POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE :
++			POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO;
++		break;
+ 	default:
+ 		ret = -EINVAL;
+ 	}
+@@ -457,6 +472,15 @@ static int s2mu005_set_property(struct power_supply *psy,
+ {
+ 	struct s2mu005_charger *chg = power_supply_get_drvdata(psy);
+ 
++	if (prop == POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR) {
++		if (val->intval != POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO &&
++		    val->intval != POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE)
++			return -EINVAL;
++		WRITE_ONCE(chg->inhibit,
++			   val->intval == POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE);
++		mod_delayed_work(system_wq, &chg->work, 0);
++		return 0;
++	}
+ 	if (prop != POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT)
+ 		return -EINVAL;
+ 	if (val->intval < 0 || val->intval > 500000)
+@@ -470,12 +494,15 @@ static int s2mu005_set_property(struct power_supply *psy,
+ static int s2mu005_property_is_writeable(struct power_supply *psy,
+ 					 enum power_supply_property prop)
+ {
+-	return prop == POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT;
++	return prop == POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT ||
++	       prop == POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR;
+ }
+ 
+ static const struct power_supply_desc s2mu005_psy_desc = {
+ 	.name = "s2mu005-charger",
+ 	.type = POWER_SUPPLY_TYPE_USB,
++	.charge_behaviours = BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO) |
++			     BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE),
+ 	.properties = s2mu005_properties,
+ 	.num_properties = ARRAY_SIZE(s2mu005_properties),
+ 	.get_property = s2mu005_get_property,

@@ -3,7 +3,7 @@
 
 pkgname=linux-samsung-gta3xlwifi
 pkgver=6.15
-pkgrel=85
+pkgrel=86
 pkgdesc="Samsung Galaxy Tab A with close to mainline kernel"
 arch="aarch64"
 _carch="arm64"
@@ -39,6 +39,9 @@ source="
 	uniLoader.zip::https://github.com/Mollomm1/uniLoader/archive/refs/heads/main.zip
 	$_config
 	$_dts.dts
+	0001-s2mu005-charger-add-charge-behaviour.patch
+	gta3xlwifi-charge-limit.sh
+	gta3xlwifi-charge-limit.service
 "
 builddir="$srcdir/$_repository-$_commit"
 uniloaderdir="$srcdir/uniLoader-main"
@@ -113,6 +116,12 @@ package() {
 	install -D "$builddir/include/config/kernel.release" \
 		"$pkgdir/usr/share/kernel/$_flavor/kernel.release"
 
+	# Battery charge limit (enable with systemctl)
+	install -Dm755 "$srcdir/gta3xlwifi-charge-limit.sh" \
+		"$pkgdir/usr/libexec/gta3xlwifi/charge-limit"
+	install -Dm644 "$srcdir/gta3xlwifi-charge-limit.service" \
+		-t "$pkgdir/usr/lib/systemd/system"
+
 	install -Dm644 "$uniloaderdir/uniLoader" \
 		"$pkgdir/boot/vmlinuz"
 }
@@ -122,4 +131,7 @@ sha512sums="
 5c8af56e0b84bf6eb120085bd91eaa7663d6b1c7c9c96d1786144b4879a74369a3ad7e236ffa9bc318ebb1dc343e29054de476a2e1fad96ee5046e7cdb989321  uniLoader.zip
 68df3e3e75662d97e745a6843608008f569ec40d595dc7b374e0644b1bfb436d3dcaf173271d48ea3b274aefee3451eb5c5e908b1d3868e314bca182e1248ec9  config-samsung-gta3xlwifi.aarch64
 6605d392a3cdad97f2175bc7f667083ee63e6a718cbfe99f43f877deeec6c3d567402e2c5cde3b0fff8c53ce6cd5af7f70bddb30f1907da27cca02d463b70897  exynos7904-t510.dts
+5c192aa4ecdceb752ad4a025bf3b5d7cc906d1ef8f7ae5c266324795517e1c34019ac1a7ae396b938fcec01b5bcc7d2af7592b7ae6fd3a2315cd63ffbae103a7  0001-s2mu005-charger-add-charge-behaviour.patch
+3357c35597809914a4a57765e94b610c08c2382697ea8a419b842dca567157115de642036f8afe84025482c26a76a1e32186320cc32e33198582b497b1da5c47  gta3xlwifi-charge-limit.sh
+3baf28772421dcbd38fa1f2415f043953e1d3cecfba034c8a84e0a7b5b7cbd153eeb5411b6709804a3b11952b508c233e4066738a3b1c22dfc89765fd6063abb  gta3xlwifi-charge-limit.service
 "
